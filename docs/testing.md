@@ -14,6 +14,11 @@ With OSM on, the thick red line displays only estimated segments that pass a
 and same-edge or directly connected directed-edge checks. The entire connecting
 segment must lie in the corridor. Unsupported segments and missing-motion
 intervals create gaps, with a visible reason and rejected-segment count.
+Up to two consecutive acceleration rejections may retain the drawing reference
+when accepted measurements resume within 0.5 seconds of the last valid update.
+The connecting segment still passes every road check. This is display
+interpolation, not recovery of rejected motion. Longer rejection runs, pose
+jumps, timeouts and realignment failures break the trail immediately.
 This is conservative display validation, not a corrected route or a guarantee
 of lane/road accuracy. The filter marker is unchanged. Enable **Unmodified
 filter trail** to see all valid-motion estimates in dashed purple, including

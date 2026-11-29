@@ -129,9 +129,9 @@ class ArcoreRuntime:
                 self.baseline_trajectory.append([result['baseline']['lat'],result['baseline']['lon']])
                 if self.road_trail:
                     v=result['vehicle']
-                    self.road_trail.add(v['lat'],v['lon'],v['heading_deg'])
+                    self.road_trail.add(v['lat'],v['lon'],v['heading_deg'],motion['timestamp_s'])
             elif self.road_trail:
-                self.road_trail.break_path(motion.get('status','motion_missing'))
+                self.road_trail.reject_motion(motion.get('status','motion_missing'),motion['timestamp_s'])
             self.latest.update(status="paused" if self.paused else "running",
                 mode="arcore", session_id=self.latest["session_id"],
                 log_path=self.latest["log_path"], enable_osm=self.request["enable_osm"],

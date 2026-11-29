@@ -15,13 +15,33 @@ class RoadTrail:
         self.contiguous = False
         self.rejected = 0
         self.status = 'waiting_for_motion'
+        self.last_valid_time = None
+        self.acceleration_rejections = 0
 
     def break_path(self, reason='motion_missing'):
         self.previous = None
         self.contiguous = False
         self.status = reason
+        self.acceleration_rejections = 0
 
-    def add(self, lat, lon, heading_deg):
+    def reject_motion(self, reason, timestamp_s):
+        """Hold through at most two transient rejects, never a tracking gap."""
+        self.acceleration_rejections += 1
+        age = (timestamp_s - self.last_valid_time
+               if self.last_valid_time is not None else float('inf'))
+        if (reason == 'excessive_acceleration' and self.previous is not None
+                and self.acceleration_rejections <= 2 and 0 <= age <= .5):
+            self.status = 'holding_after_acceleration_rejection'
+            return
+        self.break_path(reason)
+
+    def add(self, lat, lon, heading_deg, timestamp_s=None):
+        if self.acceleration_rejections and timestamp_s is not None:
+            age = timestamp_s - self.last_valid_time
+            if not 0 <= age <= .5:
+                self.break_path('motion_gap')
+        self.acceleration_rejections = 0
+        self.last_valid_time = timestamp_s
         current = (np.asarray(self.network.frame.xy(lat, lon)), [lat,lon])
         if self.previous is None:
             self.previous = current
