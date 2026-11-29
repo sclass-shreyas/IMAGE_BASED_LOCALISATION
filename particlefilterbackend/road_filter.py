@@ -41,6 +41,7 @@ class RoadParticleFilter:
         self.particles[:, 2] = wrap(np.radians(heading_deg) + self.rng.normal(0, np.radians(heading_sigma_deg), n))
         self.weights = np.full(n, 1/n)
         self.baseline = np.array([*self.frame.xy(lat, lon), np.radians(heading_deg)])
+        self.start_xy = self.baseline[:2].copy()
         self.edge_ids = np.full(n, -1, int)
         self.progress = np.zeros(n)
         self.last_timestamp = None
@@ -146,7 +147,8 @@ class RoadParticleFilter:
                     heading_sigma_deg=float(np.degrees(heading_sigma)), covariance_m2=covariance.tolist(),
                     uncertainty_meters=float(np.sqrt(np.trace(covariance))),
                     radius95_m=float(np.sqrt(max(np.linalg.eigvalsh(covariance))*5.991))),
-                    baseline=dict(lat=float(base_ll[0]), lon=float(base_ll[1]), heading_deg=float(np.degrees(self.baseline[2])%360)),
+                    baseline=dict(lat=float(base_ll[0]), lon=float(base_ll[1]), heading_deg=float(np.degrees(self.baseline[2])%360),
+                                  net_displacement_m=float(np.linalg.norm(self.baseline[:2]-self.start_xy))),
                     particles=positions.tolist(), particle_count=len(self.weights), effective_sample_size=self.ess,
                     distance_m=self.distance_m, rejection_rate=self.rejected/max(self.total, 1),
                     road_hypotheses=sorted(hypotheses, key=lambda v: -v['probability']),

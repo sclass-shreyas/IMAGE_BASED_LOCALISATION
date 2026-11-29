@@ -1,223 +1,178 @@
-# Camera motion + OSM localization prototype
+# AR Teleop + OSM localization prototype
 
-The default dashboard uses calibrated ground-plane visual odometry, a manually
-initialized particle filter and cached OSM drivable-road constraints. OCR is off
-by default. Android HTTP/MJPEG, webcams, recorded video and simulated motion use
-the same motion/filter interface. Accuracy on your phone and scooter has **not**
-been measured.
+This branch replaces camera optical flow and OCR with metric poses from the
+existing Android AR Teleop app. A Python UDP receiver converts pose differences
+to vehicle motion; the existing particle filter applies OSM road geometry and
+connectivity as soft constraints. The dashboard requires a manually selected
+start point and heading. Continuous GPS is not an estimator input.
 
-## Setup and first simulation (Windows PowerShell)
+This is an experimental prototype. AR Teleop's coordinate axes and quaternion
+interpretation must be verified with the mounted phone before a route result is
+meaningful. No physical scooter accuracy has yet been established. Do not use
+the estimate to control a vehicle.
 
-Run from the project root. If `.venv` already exists, use it.
+## Setup
+
+Run in Windows PowerShell from the repository root:
 
 ```powershell
 cd C:\Users\shrey\OneDrive\Desktop\grace
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pytest -q
+```
+
+Download the local drivable road graph once for the configured area if there is
+no cached GraphML:
+
+```powershell
 .\.venv\Scripts\python.exe -m src.road_network --download
-.\.venv\Scripts\python.exe -m uvicorn particlefilterbackend.engine:app --host 127.0.0.1 --port 8000
 ```
 
-The configured Vajrahalli drivable GraphML has already been downloaded in this
-workspace; the download command is for another machine/area or refreshing data.
-Open **http://127.0.0.1:8000/**. The backend also serves the frontend: no second
-server is required. Use HTTP, not a `file://` page.
+The default area and map radius are in `src/osm_matching/config.py`. The cached
+graph is used offline for localization; the Leaflet background tiles need
+internet access.
 
-1. Select **Simulation** as the source.
-2. Set map click to **Starting location**, and click a road.
-3. Set map click to **Simulation destination**, and click another reachable road.
-4. Click **Start localization**. Simulation starts at the nearest route node and
-   its first tangent; this is simulated initialization, not measured motion.
-5. Blue is the estimate, grey the odometry-only baseline, orange simulated truth,
-   purple the planned route, and yellow points the particles.
-6. Add a **Simulation deviation waypoint** on a connected side road to make the
-   actual simulated route deviate. The filter receives neither route; it considers
-   nearby connected roads. Clear the waypoint to restore the direct route.
+## Connect AR Teleop
 
-Stop/reset between experiments. Speed, motion noise, yaw drift and playback rate
-are configurable. Simulation tests integration, not camera accuracy.
+1. Connect the phone and laptop to the same Wi-Fi or hotspot. In PowerShell run
+   `ipconfig` and note the laptop's IPv4 address on that network. Do not use
+   `127.0.0.1` as the phone's destination.
+2. In AR Teleop, set its UDP destination to that laptop IPv4 address and port
+   `5005`. Allow inbound UDP 5005 in Windows Firewall if the packets do not
+   arrive. A hotspot may block traffic between clients.
+3. Before starting localization, perform AR Teleop's calibration while the
+   phone is stationary and mounted in its intended orientation. Calibration
+   resets its local origin; do not recalibrate midway through a localization
+   session. Position and orientation are relative to that local origin.
+4. Verify transport with the standalone diagnostic:
 
-## Connect the Android phone
+   ```powershell
+   .\.venv\Scripts\python.exe test_arcore.py --port 5005
+   ```
 
-Use an app such as IP Webcam that exposes an HTTP/MJPEG endpoint. No custom Android
-app is needed. Connect phone and laptop to the same Wi-Fi or hotspot. Select the
-rear main camera, landscape orientation, a fixed resolution (start at 1280×720),
-fixed zoom/focus and 15–30 FPS. Disable electronic stabilization/cropping if possible.
-Start the app's server and copy its displayed IP address and port.
+   You should see the packet rate and pose updates. Press **Ctrl+C** before
+   starting the backend; only one process can bind UDP port 5005 at a time.
+5. Start the dashboard backend:
 
-First open that address in the laptop browser. An IP Webcam endpoint commonly
-looks like `http://PHONE_IP:8080/video`; use the endpoint your app actually exposes.
-The address below is illustrative.
+   ```powershell
+   .\.venv\Scripts\python.exe -m uvicorn particlefilterbackend.engine:app --host 127.0.0.1 --port 8000
+   ```
 
-```powershell
-Test-NetConnection 192.168.1.100 -Port 8080
-$env:VIDEO_SOURCE_TYPE = "network"
-$env:VIDEO_SOURCE_URL = "http://192.168.1.100:8080/video"
-$env:VIDEO_WIDTH = "1280"
-$env:VIDEO_HEIGHT = "720"
-$env:VIDEO_FPS = "30"
-$env:ENABLE_OCR = "false"
-.\.venv\Scripts\python.exe -m uvicorn particlefilterbackend.engine:app --host 127.0.0.1 --port 8000
-```
+   Open **http://127.0.0.1:8000/**. The backend receives phone UDP packets on
+   `0.0.0.0:5005`; the dashboard itself is local to the laptop.
 
-In the dashboard select **Android network stream**, enter the endpoint and click
-**Connect preview**. This needs neither calibration nor a starting position.
-Check the actual resolution and orientation. Network resolution is set on the
-phone; width/height settings only request a local webcam mode. Images are never
-silently resized before odometry.
+## Start a localization session
 
-MJPEG usually lacks exposure timestamps. Live packets use laptop receive times
-on a monotonic clock. Host queue age is reported; sensor/network latency remains
-unknown. Bursty delivery can invalidate speed and tracking estimates.
+**Latest dashboard:** experimental alignment and halt-on-jump default to OFF
+after field failures. You may explicitly enable **Align forward from first
+1.5 m straight movement** to test a fixed horizontal direction mapping from your explicitly
+straight start along the entered heading. Move slowly with the mount fixed;
+wait for **ALIGNED** before turning. This is an orientation-only assumption,
+not scale calibration or validated tracking. If alignment fails or tracking
+jumps, stop and start a fresh session. See [the current procedure](docs/testing.md).
+The active session trajectory survives browser refresh while the backend runs;
+red shows the displayed path and dashed amber shows heading. With OSM on,
+unsupported red segments are omitted with warnings; enable the purple unmodified
+filter trail to inspect all estimates. See the road-display checks in the test guide.
 
-## Calibrate the actual mounted camera
-
-Follow [the physical calibration guide](docs/visual_odometry.md) in a stationary,
-flat, traffic-free area. Stop the dashboard camera before opening the utility.
-
-```powershell
-.\.venv\Scripts\python.exe capture_calibration.py --source-type network --url http://192.168.1.100:8080/video --output ground_points.json
-.\.venv\Scripts\python.exe calibrate_ground_plane.py ground_points.json visual_odometry_calibration.json
-```
-
-**Space** freezes the image. Click a measured marker, type
-`right_metres,forward_metres`, then **Enter**. **U** undoes; **R** restarts;
-**V** toggles independent validation markers; **S** validates/saves point pairs
-and the frozen image; **Q/Esc** exits. Use six to nine fitting points and extra
-held-out validation points. Four non-collinear fitting points is the minimum.
-The convex hull of fitting markers becomes the ground tracking ROI.
-
-For USB/webcam calibration:
-
-```powershell
-.\.venv\Scripts\python.exe capture_calibration.py --source-type webcam --camera-index 1 --width 1280 --height 720
-```
-
-Recorded calibration footage is supported with
-`--source-type file --url C:\Videos\calibration.mp4`. It must show the measured
-layout with the exact experiment camera geometry and image configuration.
-
-## Start live or recorded-video localization
-
-```powershell
-$env:VISUAL_ODOMETRY_CALIBRATION = (Resolve-Path .\visual_odometry_calibration.json).Path
-$env:ENABLE_OCR = "false"
-.\.venv\Scripts\python.exe -m uvicorn particlefilterbackend.engine:app --host 127.0.0.1 --port 8000
-```
-
-1. Choose the source, enter its URL/local file path or webcam index, and confirm
-   the calibration path. Select **Recorded video** for prerecorded footage.
-2. Select your **actual starting location** on the map. Enter camera-forward heading:
-   **East=0°, North=90°, West=180°, South=270°**. Convert a compass bearing with
+1. Securely mount the phone, keep the scooter still and upright, and open the
+   dashboard. Select the start point by clicking the map.
+2. Enter the vehicle's initial compass heading converted to the filter's
+   convention: east `0°`, north `90°`, west `180°`, south `270°`. Conversion:
    `heading = (90 - compass_bearing) % 360`.
-3. Set position sigma in metres and heading sigma in degrees. These are initial
-   one-standard-deviation uncertainties, not accuracy promises. Optionally select
-   a directed road with **use its travel direction** checked; verify that heading.
-4. Enable OSM constraints and click **Start localization**. Every processed frame
-   supplies a motion update; OCR does not control the filter rate.
-5. Watch rejections, uncertainty and particles. Pause suspends updates. Resuming
-   a live stream resets tracking and increases uncertainty for the unseen interval.
-   Stop ends the session; Reset clears state.
+3. Select the phone mount preset. For upright portrait with the rear camera
+   facing forward, use `forward -Y`, `right -X` (the default). For a flat phone
+   with screen up and top edge forward, use `forward +Z`, `right -X`.
+   Calibrate on the phone while stationary in that orientation, before starting
+   the session. Leave **Apply OSM constraints** unchecked for motion checks.
+4. Click **Start localization**, then start/play the AR Teleop stream. The first
+   valid pose establishes the motion origin; it should not move the estimate.
+   The dashboard should show UDP packet rate, unique-pose rate, particle-filter
+   update rate, packet age, malformed packets, queue drops and adapter status.
+5. Click **Finish run / Stop** on the laptop first, then stop Teleop on the
+   phone. Each run writes a JSONL file under
+   `results/sessions`; its path is shown in the dashboard. Raw phone packets are
+   logged separately from filter updates.
 
-Recorded playback preserves frames and uses video media timestamps (FPS fallback
-if unavailable). Use the same file, configuration and seed for repeatable runs.
-The camera lens, mount, crop and resolution must match its calibration.
+Start with OSM disabled for axis checks. Once axes and scale are verified, repeat
+with OSM enabled on a route covered by the cached drive graph. OSM is a soft
+constraint; it can reduce off-road hypotheses, but it cannot fix wrong motion,
+parallel-road ambiguity or along-road drift by itself.
 
-## OSM maps and filter behavior
+## Verify axes before a vehicle run
 
-`python -m src.road_network --download` writes an OSMnx `drive` MultiDiGraph into
-`data/osm/drive_<area-hash>.graphml`. It preserves available directed edges and
-node connectivity. If absent, an old GeoPackage can supply **legacy geometry,
-assumed bidirectional**; this fallback is labelled in the dashboard and cannot
-recover one-way/access/grade-separation metadata discarded by the original writer.
+Use a safe stationary test area. Keep the phone mounted in the exact orientation
+that will be used later. Watch the dashboard's **Motion quality** and the JSON
+state at `http://127.0.0.1:8000/api/localization/state`.
 
-To change area, stop the session, move the map to the desired center, set a radius
-and click **Download drivable graph at map center**. Downloads run in the background.
-For persistent defaults, change `AREA_CENTER`, `AREA_RADIUS_M`, and `AREA_NAME` in
-`src/osm_matching/config.py`, then restart. `INITIAL_POSITION` and
-`INITIAL_HEADING_DEG_FROM_EAST` only prefill the UI; map-click initialization works
-without editing configuration.
+1. Start with the phone still for 10 seconds. Expect near-zero forward/right
+deltas and yaw, without repeated jumps or `pose_time_gap` errors.
+2. Move the mounted phone 1 to 2 metres straight forward, then backward. Expect
+positive `forward_delta_m`, then negative, with lateral delta near zero.
+3. Turn the phone left about 90 degrees without translating. Expect positive yaw
+near `+1.57 rad`; right should be negative. Do not test while riding.
+4. If signs are wrong, stop and verify the physical mount and calibration
+orientation against the selected preset before changing axes. Other tilted
+mounts may need a full rotation calibration; axis selectors alone do not
+represent an arbitrary tilt. Verify yaw with a measured turn as well.
+5. A pose jump, calibration reset, long packet gap or invalid timestamp is
+rejected and shown in diagnostics. Stop and start a new session after
+recalibrating AR Teleop so a fresh pose origin is used.
 
-The new filter stores east/north metres in a local azimuthal equidistant projection
-using pyproj. Motion is rotated by each particle's current heading. Distance,
-heading and connected-transition likelihoods act as soft constraints without
-centerline snapping. Road weighting runs after about 0.5 m of accepted motion,
-avoiding repeated static-map updates that manufacture confidence. Missing motion
-grows uncertainty and suspends reweighting. No plausible-road support is reported.
+The adapter reads `tx,ty,tz` as metric position and `qx,qy,qz,qw` as a normalized
+xyzw quaternion. It provisionally interprets the quaternion as an active
+rotation. AR Teleop sends no tracking-confidence score, so accepted motion is
+only a plausibility check. Compare it against measured movement and inspect the
+raw-packet log.
 
-Leaflet is bundled locally. Background tiles need internet; cached road geometry,
-markers and particles work without tiles. Do not bulk-download public OSM tiles.
+[AR Teleop's coordinate conventions](https://github.com/Kassra-sinaei/ArTeleop#coordinate-conventions)
+define tool +X toward the screen's left edge, +Y out of the screen, and +Z
+toward its top edge. Translations are relative to the calibrated origin in
+that tool frame. They are not automatically geographic east/north.
+Keep the initial heading consistent with the vehicle direction at calibration.
 
-## Logging, replay and independent evaluation
+The dashboard distinguishes accumulated accepted distance from odometry net
+displacement from the start. Noise and backtracking increase accumulated
+distance; neither value is ground truth. Repeated poses retain the previous
+motion timestamp, so a faster UDP send rate does not inflate inferred speed.
 
-Each session writes `results/sessions/<timestamp>_<id>.jsonl`; the dashboard displays
-its path. Logs include raw motion, quality, estimates, baseline, covariance,
-rejections and timing. Reference fields are added only **after** estimator updates.
-Stream URLs/passwords are excluded from metadata.
+## Simulation, logs and evaluation
 
-Replace `SESSION.jsonl` with the log shown in your dashboard:
+Select **Simulation** to test the same metric particle-filter API without any
+hardware. Example sequence:
+
+```text
+forward:10,left:90,forward:5
+```
+
+Forward/reverse values are metres; left/right values are turn degrees. Turns
+are simulated in place. Synthetic truth is evaluation-only, never fed to the
+filter. Simulation verifies software wiring, not ARCore or vehicle accuracy.
+
+Evaluate a recorded session:
 
 ```powershell
 .\.venv\Scripts\python.exe evaluate_localization.py results\sessions\SESSION.jsonl --output results\evaluation.json
 .\.venv\Scripts\python.exe replay_motion.py results\sessions\SESSION.jsonl --disable-osm --output results\without_osm.jsonl
-.\.venv\Scripts\python.exe evaluate_localization.py results\without_osm.jsonl --output results\without_osm_metrics.json
 ```
 
-For measured movement add `--measured-distance-m 10` (use the actual distance), or
-`--measured-distance-m 0` for the stationary test. Reference CSV columns are
-`timestamp_s,lat,lon`, optionally `heading_deg` in the east/CCW convention. Align
-reference and session clocks explicitly:
+Compare measured path distance by adding `--measured-distance-m <measured metres>`
+to `evaluate_localization.py`. GPS can be logged separately as approximate
+reference; it must not be fed to the GNSS-denied estimator.
 
-```powershell
-.\.venv\Scripts\python.exe evaluate_localization.py results\sessions\SESSION.jsonl --reference-csv reference.csv --reference-offset-s 0 --output results\reference_metrics.json
-```
+## Known limits
 
-Interpolation is limited by `--max-reference-gap-s` (default 2 seconds). Outputs
-include paired errors, mean/RMSE, baseline RMSE, final drift, heading error when
-available, distance error, rejection rate and processing time/rate. Without a
-reference, position-error metrics are omitted. The dashboard loads reference CSVs
-for visualization only; reference locations are never sent to the filter. Phone
-GPS is approximate reference data. Continuous GNSS-assisted estimation is not
-implemented.
+- AR Teleop is a local visual-inertial tracker, not a global position sensor.
+  Manual start location and heading align its local track to the map.
+- Axis mapping, handedness, calibration behavior and yaw sign require physical
+  verification with this app version and phone mount.
+- Tracking can drift or reset; vertical motion is discarded. Scooter vibration,
+  leaning and slopes may affect the app's tracking.
+- The particle cloud is model uncertainty, not experimentally validated accuracy.
+- OSM drive graphs may be incomplete and standard road centerlines are not
+  lane-level maps. Download/cache the correct area before the test.
+- Use a secure mount, closed traffic-free test area, a stationary laptop operator,
+  and a separate person driving. This prototype is not safety-rated.
 
-`src/build_datastream.py` remains a legacy OCR-session converter. Its nearest-time
-OCR join is unsuitable for VO increment replay; use `replay_motion.py` instead.
-
-## APIs and quality thresholds
-
-See **http://127.0.0.1:8000/docs**. The default API is `/api/localization/` with
-`config`, `map`, `start`, `state`, `pause`, `stop`, `reset`, `preview.jpg`, and
-background `map/download`. A `start` JSON can include `vo_settings` (fields in
-`VOSettings`, `visual_odometry.py`) and `filter_settings` (fields in
-`FilterSettings`, `particlefilterbackend/road_filter.py`). Example overrides:
-`"vo_settings": {"min_tracks":20,"max_dt_s":0.4}` and
-`"filter_settings": {"particles":800,"road_sigma_m":8}`. Tune against measured data.
-
-Optional OCR runs asynchronously as **diagnostics only** in the new pipeline.
-The original OCR/fuzzy-matching localizer and APIs remain at **/legacy.html**;
-see [legacy instructions](docs/legacy_ocr.md). Only use one camera session at a time.
-
-## Testing, troubleshooting and limitations
-
-- [Staged tests and troubleshooting](docs/testing.md)
-- [Repository audit and implementation summary](docs/upgrade_audit.md)
-- [Physical calibration instructions](docs/visual_odometry.md)
-
-Fixed-plane odometry assumes stable height, pitch and roll. Scooter leaning,
-bumps, braking, slopes, blur, lens distortion and moving objects inside the ROI
-can introduce errors that quality gates may not detect. This ROI is not semantic
-ground segmentation. Recalibrate after mount, lens, zoom, crop or resolution changes.
-
-OSM cannot always resolve parallel roads or along-road drift. This is manual
-initialization, not global localization, and standard centerlines are not lane-level
-maps. The graph model does not parse every turn-restriction relation. A particle
-mean can lie between roads when hypotheses are ambiguous; the covariance circle
-is not experimentally validated accuracy. Lost-motion intervals remain uncertain;
-recovery does not reconstruct missing travel or guarantee recovery from divergence.
-
-Do not control the scooter with this prototype. Use a secured mount, a traffic-free
-test area and a stationary laptop operator.
-
-Implementation references: [OpenCV capture properties](https://docs.opencv.org/4.5.4/d4/d15/group__videoio__flags__base.html)
-and [OSMnx graph/GraphML documentation](https://osmnx.readthedocs.io/en/stable/user-reference.html).
+See [staged test checklist](docs/testing.md) for the physical verification plan.

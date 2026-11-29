@@ -108,9 +108,6 @@
         .controls button { flex: 1; padding: 9px; border: 1px solid var(--border-color);
             border-radius: 6px; background: var(--card-bg); color: var(--text-main); cursor: pointer; }
         .controls button:hover { border-color: var(--accent-blue); }
-        #openvino-device { width: 100%; padding: 8px; border-radius: 6px; background: var(--card-bg);
-            border: 1px solid var(--border-color); color: var(--text-main); }
-
         .metric {
             font-size: 18px;
             font-weight: 700;
@@ -134,60 +131,16 @@
 
         #map { width: 100%; height: 100%; background: var(--bg-main); }
 
-        #camera-preview {
-            position: absolute;
-            top: 16px;
-            right: 16px;
-            z-index: 1000;
-            width: min(42vw, 500px);
-            min-width: 240px;
-            min-height: 150px;
-            max-width: calc(100% - 16px);
-            max-height: calc(100% - 16px);
-            resize: both;
-            overflow: hidden;
-            border: 1px solid var(--border-color);
-            border-radius: 9px;
-            background: rgba(17, 24, 39, 0.96);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-        }
-
-        #camera-preview-header {
-            padding: 8px 12px;
-            color: var(--text-muted);
-            font-size: 11px;
-            letter-spacing: 0.5px;
-            text-transform: uppercase;
-            cursor: move;
-            touch-action: none;
-            user-select: none;
-        }
-
-        #camera-feed, #camera-placeholder {
-            display: block;
-            width: 100%;
-            aspect-ratio: 16 / 9;
-            object-fit: contain;
-            background: #05070b;
-        }
-
-        #camera-placeholder {
-            box-sizing: border-box;
-            padding: 18px;
-            color: var(--text-muted);
-            font: 13px monospace;
-        }
-
         [hidden] { display: none !important; }
 
         @media (max-width: 760px) {
             #sidebar { width: 300px; padding: 14px; }
-            #camera-preview { width: min(55vw, 360px); top: 8px; right: 8px; }
         }
 
         #sidebar { width: 370px; min-width: 300px; overflow-y: auto; }
         #sidebar label { display: block; font-size: 12px; color: var(--text-muted); margin: 9px 0; }
         #sidebar input:not([type=checkbox]), #sidebar select { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--border-color); border-radius: 5px; background: #1f2937; color: white; margin-top: 4px; }
+        [hidden] { display: none !important; }
         .form-row { display: flex; gap: 10px; } .form-row label { flex: 1; min-width: 0; }
         .hint { font-size: 12px; color: var(--text-muted); line-height: 1.5; overflow-wrap: anywhere; }
         .check input { margin-right: 7px; } #error-message { color: #fca5a5; overflow-wrap: anywhere; }
@@ -201,60 +154,60 @@
 
     <div id="sidebar">
       <div class="header-container"><h2>Motion localization</h2><span id="live-status">IDLE</span></div>
-      <p class="hint">Manually initialized ? GNSS denied ? experimental</p>
-      <label>Input source<select id="source-type"><option value="network">Android network stream</option><option value="webcam">Webcam / USB</option><option value="file">Recorded video</option><option value="simulation">Simulation</option></select></label>
-      <label>Stream URL or local video path<input id="source-url" placeholder="http://192.168.1.100:8080/video"></label>
-      <div class="form-row"><label>Camera index<input id="camera-index" type="number" value="1" min="0" max="99"></label><label>Requested FPS<input id="video-fps" type="number" value="30" min="1" max="240"></label></div>
-      <div class="form-row"><label>Width<input id="video-width" type="number" value="1280"></label><label>Height<input id="video-height" type="number" value="720"></label></div>
-      <label>Calibration file<input id="calibration-path" value="visual_odometry_calibration.json"></label>
-      <div class="controls"><button id="connect-video">Connect preview</button><button id="disconnect-video">Disconnect / stop</button></div>
-      <p class="hint" id="stream-info">No camera connected. Network delay from the phone is unknown.</p>
-      <label>Map click sets<select id="click-mode"><option value="start">Starting location</option><option value="destination">Simulation destination</option><option value="via">Simulation deviation waypoint</option></select></label>
+      <p class="hint">Manually initialized; GNSS-denied mode; experimental</p>
+      <label>Input source<select id="source-type"><option value="arcore">AR Teleop UDP</option><option value="simulation">Simulation</option></select></label>
+      <div id="arcore-source-controls">
+        <label>AR Teleop UDP port<input id="udp-port" type="number" value="5005" min="1" max="65535"></label>
+        <label class="check"><input id="align-forward" type="checkbox">Experimental: align forward from first 1.5 m straight movement</label>
+        <p class="hint">Start facing the entered heading. Move slowly straight ahead with the phone fixed until ALIGNED. This sets direction only, not distance scale. Do not turn or recalibrate during alignment. Start a new session if alignment fails.</p>
+        <label class="check"><input id="halt-on-jump" type="checkbox">Experimental: stop accepting motion after a tracking jump</label>
+        <p id="alignment-status" role="status" class="hint">Experimental alignment and jump-stop are off by default.</p>
+        <label>Phone mount at calibration<select id="mount-preset"><option value="upright">Upright portrait, rear camera forward</option><option value="flat">Flat, screen up, top edge forward</option><option value="custom">Custom axes</option></select></label>
+        <div class="form-row"><label>Phone forward axis<select id="forward-axis"><option>+X</option><option>-X</option><option>+Y</option><option selected>-Y</option><option>+Z</option><option>-Z</option></select></label><label>Phone right axis<select id="right-axis"><option>+X</option><option selected>-X</option><option>+Y</option><option>-Y</option><option>+Z</option><option>-Z</option></select></label><label>Left-turn yaw sign<select id="yaw-sign"><option value="1" selected>Positive</option><option value="-1">Negative</option></select></label></div>
+        <p class="hint">Mount preset supplies an assumed up axis. Straight-start alignment corrects horizontal direction only. Red: road-checked trail when OSM is on. Amber dashed: heading. Grey: odometry. Purple: unmodified filter trail.</p>
+      </div>
+      <label>Map click sets<select id="click-mode"><option value="start">Starting location</option></select></label>
       <p id="start-position" class="hint">Click the map to choose your start.</p>
-      <p id="destination-position" class="hint">Simulation: also choose a destination.</p>
-      <button id="clear-via">Clear deviation waypoint</button>
       <label class="check"><input id="align-road" type="checkbox">Click a road to use its travel direction</label>
-      <label>Initial heading (East 0?, North 90?, West 180?, South 270?)<input id="heading" type="number" min="0" max="359.99" value="0"></label>
-      <div class="form-row"><label>Position ? (m)<input id="position-sigma" type="number" value="3" min="0"></label><label>Heading ? (degrees)<input id="heading-sigma" type="number" value="10" min="0"></label></div>
-      <label class="check"><input id="use-osm" type="checkbox" checked>Apply OSM constraints</label>
-      <label class="check"><input id="use-ocr" type="checkbox">Optional OCR diagnostics (CPU)</label>
-      <div class="controls"><button id="start-live">Start localization</button><button id="pause-live">Pause / resume</button><button id="reset-live">Reset</button></div>
+      <label>Initial heading (east 0, north 90, west 180, south 270 degrees)<input id="heading" type="number" min="0" max="359.99" value="0"></label>
+      <div class="form-row"><label>Start position spread (m)<input id="position-sigma" type="number" value="3" min="0"></label><label>Start heading spread (degrees)<input id="heading-sigma" type="number" value="10" min="0"></label></div>
+      <label class="check"><input id="use-osm" type="checkbox">Apply OSM constraints (leave off for motion checks)</label>
+      <div class="controls"><button id="start-live">Start localization</button><button id="stop-live">Finish run / Stop</button><button id="pause-live">Pause / resume</button><button id="reset-live">Reset</button></div>
+      <p class="hint">At the end, stop here first, then stop Teleop on the phone. This preserves the final estimate without waiting through a stream timeout.</p>
       <p id="error-message" role="alert"></p>
-      <div class="card"><span class="card-label">Position ? heading</span><span id="coord-display" class="sub-metric">Choose a starting position</span></div>
-      <div class="card"><span class="card-label">Position spread ? 95% major-axis radius</span><span id="uncertainty-display" class="sub-metric">?</span><p class="hint">Particle spread is a model estimate, not validated accuracy.</p></div>
+      <div class="card"><span class="card-label">Position and heading</span><span id="coord-display" class="sub-metric">Choose a starting position</span></div>
+      <div class="card"><span class="card-label">Position spread and 95% radius</span><span id="uncertainty-display" class="sub-metric">n/a</span><p class="hint">Particle spread is a model estimate, not validated accuracy.</p></div>
       <div class="card"><span class="card-label">Motion quality</span><span id="motion-display" class="sub-metric">Waiting</span></div>
-      <div class="card"><span class="card-label">Speed ? accumulated distance</span><span id="distance-display" class="sub-metric">?</span></div>
-      <div class="card"><span class="card-label">Particles ? effective sample size</span><span id="filter-display" class="sub-metric">?</span></div>
-      <div class="card"><span class="card-label">Performance ? timestamp</span><span id="performance-display" class="sub-metric">?</span></div>
+      <div class="card" id="arcore-diagnostics"><span class="card-label">AR Teleop stream</span><span id="arcore-stream-display" class="sub-metric">Waiting for session</span></div>
+      <div class="card"><span class="card-label">Estimated speed and accumulated distance</span><span id="distance-display" class="sub-metric">n/a</span></div>
+      <div class="card"><span class="card-label">Particles and effective sample size</span><span id="filter-display" class="sub-metric">n/a</span></div>
+      <div class="card"><span class="card-label">Filter rate and elapsed time</span><span id="performance-display" class="sub-metric">n/a</span></div>
       <div class="card"><span class="card-label">Reference error (evaluation only)</span><span id="reference-error" class="sub-metric">No independent reference</span></div>
       <details><summary>Map and comparison controls</summary>
         <label class="check"><input id="show-particles" type="checkbox" checked>Particles</label>
+        <label class="check"><input id="show-raw-filter" type="checkbox">Unmodified filter trail (purple; may leave roads)</label>
+        <p id="trail-status" role="status" class="hint">Waiting for trajectory.</p>
         <label class="check"><input id="show-baseline" type="checkbox" checked>Odometry-only path (grey)</label>
         <label class="check"><input id="show-reference" type="checkbox" checked>Reference path (orange)</label>
-        <label class="check"><input id="show-planned" type="checkbox" checked>Planned simulation route (purple)</label>
         <label class="check"><input id="follow-map" type="checkbox">Follow estimate</label>
-        <label class="check"><input id="show-bird" type="checkbox">Bird's-eye preview</label>
         <label>Reference CSV: timestamp_s,lat,lon<input id="reference-file" type="file" accept=".csv"></label>
         <p class="hint">Reference is drawn for evaluation only. It is never sent to the filter.</p>
         <label>Map download radius (m)<input id="map-radius" type="number" value="1000" min="100" max="5000"></label>
         <button id="download-map">Download drivable graph at map center</button><p id="map-status" class="hint">Map not loaded</p>
       </details>
-      <details><summary>Simulation settings</summary>
+      <details id="simulation-controls"><summary>Simulation settings</summary>
+        <label>Motion sequence (metres/degrees)<input id="sim-sequence" value="forward:15,left:90,forward:10"></label>
+        <p class="hint">Example: forward:10,left:90,forward:5. Turns are in place. This is software-only evaluation, not vehicle evidence.</p>
         <label>Speed (m/s)<input id="sim-speed" type="number" value="2" step="0.1"></label>
-        <label>Motion noise ? per sample (m)<input id="sim-noise" type="number" value="0.01" step="0.01"></label>
+        <label>Motion noise per sample (m)<input id="sim-noise" type="number" value="0.01" step="0.01"></label>
         <label>Yaw drift (rad/s)<input id="sim-drift" type="number" value="0.002" step="0.001"></label>
         <label>Playback rate<input id="playback-rate" type="number" value="1" min="0.1" max="30" step="0.1"></label>
       </details>
-      <p id="log-path" class="hint"></p><a href="legacy.html">Legacy OCR dashboard</a>
+      <p id="log-path" class="hint"></p>
     </div>
 
     <div id="map-panel">
         <div id="map"></div>
-        <div id="camera-preview">
-            <div id="camera-preview-header">Live camera · OCR boxes · drag header / resize corner</div>
-            <img id="camera-feed" alt="Camera frame with ground features" hidden>
-            <div id="camera-placeholder">Camera preview appears here when the live session starts.</div>
-        </div>
     </div>
 
     <!-- Leaflet JS -->

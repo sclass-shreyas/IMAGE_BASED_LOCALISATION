@@ -1,73 +1,193 @@
-# Staged testing and troubleshooting
+# AR Teleop localization testing
 
-All commands below run from the repository root in Windows PowerShell. The software
-test suite uses synthetic image/geometry fixtures and generated video; none of its
-results should be reported as real scooter accuracy.
+**Current default:** experimental straight-start alignment and halt-on-jump are
+OFF after field runs became stuck in `realignment_required`. Restarting a fresh
+session with both unchecked uses the earlier axis-based adapter and rejects
+individual jumps without permanently stopping subsequent motion. This rollback
+does not resolve direction/scale errors. Do not recalibrate the phone mid-session:
+an explicit calibration reset still requires a fresh localization session.
+
+## Red trail and road checks
+
+With OSM on, the thick red line displays only estimated segments that pass a
+7 m centerline-corridor check, travel/heading consistency (within 60 degrees),
+and same-edge or directly connected directed-edge checks. The entire connecting
+segment must lie in the corridor. Unsupported segments and missing-motion
+intervals create gaps, with a visible reason and rejected-segment count.
+This is conservative display validation, not a corrected route or a guarantee
+of lane/road accuracy. The filter marker is unchanged. Enable **Unmodified
+filter trail** to see all valid-motion estimates in dashed purple, including
+off-road estimates. With OSM off, red shows the unconstrained estimate.
+Restart the backend and refresh before starting a new session to use this.
+The corridor reflects mapping/position tolerance; it is not a measured road width.
+
+## Latest startup: straight-start direction alignment
+
+Restart the backend and refresh the dashboard after this update. No ground
+markers or camera homography calibration are involved.
+
+1. Select the actual map start and initial heading (east 0, west 180).
+2. Only for an experimental alignment test, enable **Align forward from first
+   1.5 m straight movement** and **Stop accepting motion after a tracking jump**.
+   Both default to off. Select OSM on/off before starting.
+3. Keep the mount fixed and the device upright. Calibrate AR Teleop while still,
+   start localization and Teleop, then move slowly straight along the entered
+   heading. The first 1.5 m establishes a fixed horizontal frame alignment.
+4. Wait for **ALIGNED** before turning. Its offset is reported explicitly. The
+   initial segment is included once in the estimate, with no distance scaling.
+5. If alignment fails or **TRACKING LOST** appears, finish the session. The
+   system does not resume integrating from a jumped origin; start a fresh session.
+6. Finish on the laptop before stopping Teleop. Red is the displayed trail;
+   dashed amber is heading. The active session trail now survives page refresh
+   while the backend stays running. Reset/backend restart clears this memory.
+
+This alignment assumes the first segment really is straight and follows the
+entered heading. It checks pose continuity, rotation, vertical movement and
+line residuals, then holds the direction mapping fixed for subsequent motion.
+It cannot validate distance scale, identify arbitrary device tilt/gravity, or
+repair ARCore drift. A failed alignment is not permission to keep driving.
+OSM is not used to manufacture the alignment or snap the trace to a road.
+
+The software tests verify oblique-axis translation, a subsequent real turn,
+bad alignment rejection, jump handling and browser trajectory API persistence.
+They do not establish real vehicle accuracy. Old recordings were not collected
+with this straight-start procedure; replay may reject them rather than align.
+
+All PowerShell commands run from the repository root. Software tests use
+synthetic poses and geometry; they are not vehicle performance results.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-## Stage checklist
+## Test stages
 
-| Test | Procedure | Record and judge |
+### Next field check after the November 28 fixes
+
+1. Restart the backend and hard-refresh the dashboard (Ctrl+F5).
+2. Select **Upright portrait, rear camera forward** for that physical mount.
+   Confirm forward `-Y`, right `-X`. Keep the phone secured and upright.
+3. Select the map start and enter the direction you actually face: east `0`,
+   west `180`. Leave **Apply OSM constraints** unchecked.
+4. Let the phone track a textured, well-lit scene. Calibrate while stationary,
+   click **Start localization**, then start Teleop. Do not recalibrate mid-run.
+5. First do a separate 10-second stationary run. Click **Finish run / Stop**
+   on the laptop before stopping Teleop on the phone. Save the displayed log path.
+6. In a fresh session, move exactly 2 measured metres forward, keeping the same
+   mount orientation. Finish on the laptop, then stop the phone. Record both
+   accumulated distance and odometry net displacement, plus rejections.
+7. Repeat the same test before increasing distance. Check backward movement
+   and a measured left turn separately. Only compare OSM-on/off once motion is
+   repeatable; use the same recorded motion with `replay_motion.py` where possible.
+
+Stopping Teleop ends packets; a later `pose_timeout` is expected if the laptop
+session is still running. It does not diagnose the quality of the earlier walk.
+Missing-motion uncertainty can grow after the walk until the session is stopped.
+
+The mount preset follows the app's documented tool axes. It does not fix tracking
+drift or establish distance accuracy. Old logs used different axis settings and
+cannot be compared with new ones as if only OSM had changed. No scale multiplier
+is applied. Keep simulation/replay as the demo fallback if measured runs fail.
+
+| Stage | Procedure | Record |
 |---|---|---|
-| 1. Mobile streaming | Open phone server in laptop browser; Connect preview; stop phone server, then restart | Actual resolution/orientation, frames received, reconnect status, API remains responsive. Check network delay separately if exposure timestamps are available. |
-| 2. Calibration | Fit 6–9 measured markers, reserve extra points as validation | Fit RMS and held-out residuals in metres; independent measurements agree. Do not use fitting residual as motion accuracy. |
-| 3. Stationary | Start session with OSM disabled; leave mounted camera stationary for 30 s | Accepted distance, false endpoint drift, rejection rate, median feature count. Evaluate log with `--measured-distance-m 0`. |
-| 4. Straight travel | Move fixed setup 1, 3, 10 and 25 measured metres, flat ground; use separate sessions | Accepted distance error and endpoint error if surveyed reference exists. Stop before changing setup/starting another session. Compare both OSM-on and off after VO is credible. |
-| 5. Turn | Controlled measured rotation/turn on flat ground, maintain camera geometry | Sign and magnitude of summed yaw; compare final heading to measured angle. A left turn should increase east/CCW heading. Camera yaw is affected by vehicle lean. |
-| 6. Filter | Run software tests and a noise-free simulation before adding noise | Local right/forward axes, 90° turn composition, metric projection, covariance, duplicate-time rejection. |
-| 7. OSM | Simulate near road and inject off-road/heading-inconsistent hypotheses in tests | Soft weights, effective sample size and resampling; no forced centerline snapping. Check source says `osm_drive_graph`, not legacy fallback, for one-way testing. |
-| 8. Deviation | Select simulation start/destination and a deviation waypoint on a reachable side road | Estimated path can follow the actual connected turn rather than the displayed direct planned route. |
-| 9. Failure | Cover camera, blur image, change resolution, disconnect Wi-Fi | Rejection reason and uncertainty growth. Wrong resolution should fail clearly. Stop/pause/reset and API must remain responsive. |
-| 10. Integrated | Short slow run in a flat, traffic-free controlled area; stationary laptop operator | Logs, independently measured reference, acceptance rate, processing FPS, endpoint/trajectory error. Report all failures and exclusions. |
+| UDP transport | Run `test_arcore.py --port 5005`, then send from the phone; stop the diagnostic before backend startup | Laptop IP, packet rate, dropped/malformed packet behavior, phone/network used |
+| Stationary | Start a fresh localization session and leave the mounted phone stationary for 30 s | Raw translation/yaw, accepted/rejected updates, estimated drift, packet gaps |
+| Translation axes | In a safe stationary area, move the mounted phone 1–2 m forward and backward, then sideways | Signs and magnitudes of forward/right deltas; vertical displacement should not appear as horizontal travel |
+| Rotation axes | Rotate the phone left/right about 90° in place | Yaw sign and accumulated angle; left should be positive in east/CCW convention |
+| Filter | Run synthetic integration tests and a route-free simulation | Position propagation, heading conversion, uncertainty, logs and evaluation output |
+| OSM constraints | Repeat controlled simulation or measured movement with OSM disabled and enabled on cached graph coverage | Road hypotheses, off-road weighting, particle spread; compare the same input log where possible |
+| Short physical route | Only after axis and stationary tests pass, use a secured mount in a traffic-free area with a stationary laptop operator | Independently measured distance/turns, raw AR poses, accepted motion, endpoint/trajectory error and OSM status |
 
-For real tests, define acceptable error limits before seeing the results. Treat a
-failed short-distance test as a reason to fix calibration/tracking before trying
-a longer route. There are no preclaimed accuracy thresholds or measured field
-results in this repository.
+Define acceptable error before reviewing each measured run. Keep the raw logs;
+do not select a scale multiplier after seeing a result. AR Teleop tracking quality
+is not sent in its packet, so accepted/rejected status is only the adapter's
+plausibility check, not a confidence score.
 
-## Exact evaluation examples
+## Commands
 
-Replace the log path with the path shown by your session:
+### Acceleration-window update (November 29)
+
+**Rollback after further field testing:** `per_frame` is again the default
+acceleration mode. On log `20261129T095020_5ee32954.jsonl`, the experimental
+window yielded 38.32 m net displacement for a reported 19 m run; replay with
+the earlier gate yielded 24.52 m. Neither is accurate. The raw phone horizontal
+endpoint was already 28.95 m from its start. Do not interpret rollback as a
+tracking fix. Keep further distance tests paused pending raw-pose investigation.
+The window mode remains an explicit experimental API option:
+`arcore_settings.acceleration_mode = "windowed"`. New session metadata records
+all effective adapter settings. Earlier logs may omit the acceleration mode;
+their original behavior must be established from the recorded diagnostics.
+
+The experimental mode compares average velocities across adjacent sender-time windows
+(default `acceleration_window_s=0.25`) instead of differentiating individual
+frame speeds. Speed-jump, yaw-rate and timestamp checks remain active. The
+window uses fixed calibrated-frame horizontal displacement vectors. Rejected
+jumps reset its history. The acceleration check has a warm-up/detection delay;
+it does not undo previously accepted increments or smooth the trajectory.
+
+Raw packet replay (does not start hardware or modify the source log):
 
 ```powershell
-.\.venv\Scripts\python.exe evaluate_localization.py results\sessions\SESSION.jsonl --measured-distance-m 10 --output results\ten_metres.json
-.\.venv\Scripts\python.exe replay_motion.py results\sessions\SESSION.jsonl --disable-osm --output results\without_osm.jsonl
-.\.venv\Scripts\python.exe evaluate_localization.py results\without_osm.jsonl --reference-csv reference.csv --output results\without_osm_metrics.json
+.\.venv\Scripts\python.exe replay_arcore.py results\sessions\SESSION.jsonl --output results\adapter_replay.json
 ```
 
-GPS reference uses `timestamp_s,lat,lon` and optional `heading_deg`. Establish a
-shared time origin, or specify `--reference-offset-s`. Interpolation rejects long
-reference gaps. The browser's reference overlay uses a sample within one second;
-the offline evaluator is preferred for metrics. GPS can itself be noisy; describe
-it as approximate reference, not surveyed truth. Do not feed it into the estimator.
+Comparison of saved runs, with the same axes and no scale multiplier:
+
+| Run | Previous net / accumulated (m) | Windowed net / accumulated (m) |
+|---|---|---|
+| Stationary, d59ef7ce | 0.39 / 1.44 | 0.35 / 1.54 |
+| Approximately 2 m, f5a025eb | 1.50 / 1.74 | 1.79 / 2.11 |
+| Reported 9 m, 321be603 | 6.02 / 25.51 | 8.35 / 37.66 |
+
+These are offline adapter replays, not successful field validation. The 9 m
+recording still has a highly inconsistent path; its nearer endpoint must not be
+treated as evidence of correct tracking. Stationary accumulated noise increases
+slightly. This change reduces short-interval acceleration rejections but admits
+more noise. Direction/frame interpretation and incoming tracking remain unresolved.
+The full comparison is in `results/arcore_window_comparison.json` when generated.
+Restart the backend to load the change; keep OSM off during motion diagnosis.
+
+Start the receiver-only diagnostic (do not run it while backend owns port 5005):
+
+```powershell
+.\.venv\Scripts\python.exe test_arcore.py --port 5005
+```
+
+Run the backend/dashboard:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn particlefilterbackend.engine:app --host 127.0.0.1 --port 8000
+```
+
+Dashboard: `http://127.0.0.1:8000/`. API: `http://127.0.0.1:8000/docs`.
+The current state and adapter/UDP diagnostics are at
+`http://127.0.0.1:8000/api/localization/state`.
+
+Evaluate a stopped session using the JSONL path shown in the dashboard:
+
+```powershell
+.\.venv\Scripts\python.exe evaluate_localization.py results\sessions\SESSION.jsonl --measured-distance-m 5 --output results\evaluation.json
+.\.venv\Scripts\python.exe replay_motion.py results\sessions\SESSION.jsonl --disable-osm --output results\without_osm.jsonl
+```
+
+Reference CSV is `timestamp_s,lat,lon[,heading_deg]`. Use a shared time origin
+or an explicit `--reference-offset-s`. Phone GPS is evaluation-only and itself
+noisy; do not feed it to the filter.
 
 ## Troubleshooting
 
-| Symptom | Action |
+| Symptom | Check |
 |---|---|
-| Port 8000 already in use | Close the earlier server with Ctrl+C, or use `--port 8001` and open that URL. Inspect the owner with `Get-NetTCPConnection -LocalPort 8000`; do not kill unrelated processes. |
-| Phone URL unavailable | Check the app server is started, displayed IP/port, same subnet/hotspot, client isolation and phone sleep. Try `Test-NetConnection PHONE_IP -Port 8080`. Some hotspots block peer traffic. |
-| Stream reconnecting | Inspect endpoint/protocol; preview in the laptop browser. OpenCV uses its FFmpeg network backend with open/read timeouts. Backend/API stays running while the source retries. |
-| Phone image lags | Reduce resolution/FPS or improve Wi-Fi. The latest-frame queue bounds host backlog but cannot remove phone-side buffering. Host queue age is not end-to-end latency. |
-| Camera index wrong | Choose another webcam index. Close other camera apps and calibration capture. For USB on Windows try dshow/msmf/any through the API's video backend setting. |
-| Blank/failed calibration window | Validate stream first. It uses actual image dimensions without resizing. Use a camera resolution that fits the monitor. |
-| Collinear/unstable homography | Spread markers over a 2D patch and recheck pixel order and metre measurements. Reject near-horizon points. |
-| High validation residual | Check common ground origin/axes, lens distortion, marker measurement and whether phone settings changed. Do not copy example coordinates. |
-| Calibration lacks ROI | Regenerate it using the updated `calibrate_ground_plane.py` from measured correspondences. |
-| Resolution mismatch | Configure the phone to the calibrated dimensions, or recalibrate. The backend will not silently resize. |
-| Few tracks / frequent blur | Increase visible textured road area, improve lighting/exposure and mount stability. Adjust thresholds only against measured tests. |
-| Non-rigid scale / ground residual failures | Examine bumps, pitch/roll, slope, non-ground objects or bad calibration. Reinitialization cannot repair a violated plane model. |
-| No location | Select a start and heading, check calibration, inspect the visible session error. Camera preview alone does not initialize the filter. |
-| Estimate moves while camera still | Use OSM-off stationary test; inspect optical-flow jitter and cumulative distance. Missing-motion uncertainty can spread the particles without implying observed movement. |
-| Graph unavailable / Overpass 502 | Use the existing cache; retry the explicit download later. Do not continually retry from the frame loop. The map download runs separately from localization. |
-| Legacy geometry label | Download GraphML. Old name-matching caches discarded direction/topology metadata; fallback assumes bidirectional endpoint connectivity. |
-| No route to destination | Select another connected drivable road or expand/download area; one-way restrictions and disconnected components can prevent a route. |
-| No plausible road | Check starting point, heading, calibration, coverage and real off-road movement. The filter reports loss of road support; it does not teleport to a road. |
-| Basemap missing or HTTP 403 | Open the HTTP dashboard; allow normal referrer behavior. Cached road geometry works without tiles. Do not bypass tile-provider blocking or bulk-fetch public tiles. |
-| OCR error | OCR is optional diagnostic code. Turn it off for the main demo; OpenVINO device/model availability is unrelated to VO. |
+| `WinError 10048` / bind conflict | Stop the other `test_arcore.py` or backend process using UDP 5005. |
+| No packets | Confirm app target is laptop LAN IPv4 (not localhost), UDP port 5005, same subnet, Windows Firewall and hotspot client isolation. |
+| Packets arrive but pose is not updating | Check `play`, sender timestamp changes, malformed count and adapter status. A calibration event requires a fresh session. |
+| Motion signs are reversed | Recheck the dashboard's forward/right axis choices with one-direction movement at a time. Axes must be perpendicular. |
+| Rejections rise during normal movement | Inspect raw sender intervals and position/yaw deltas. Do not raise thresholds until a measured legitimate packet interval is known. |
+| Sudden estimate jump | Check for AR Teleop recalibration, tracking-origin reset, phone movement in its mount or implausible pose jump. Start a new session after re-alignment. |
+| Map unavailable | Check `src/osm_matching/config.py`, cached GraphML and map download status. Overpass 502 means retry later or use the existing cache. |
+| No plausible road hypotheses | Confirm start point, heading, selected OSM area and that the graph covers the actual road. OSM constraints do not teleport the estimate to a road. |
+| Estimate looks too precise | Particle spread is a model statistic, not measured accuracy. Preserve an independent measured route for evaluation. |
 
-The API reference is at `/docs`. Stream errors, quality rejections and session log
-paths are visible in the dashboard; complete raw measurements are in JSONL logs.
+This prototype must not control a scooter. Use a secured mount, a controlled
+traffic-free test area and a separate stationary monitoring operator.

@@ -162,22 +162,6 @@ class RoadNetwork:
              "geometry": {"type": "LineString", "coordinates": e['coordinates']}}
             for i, e in enumerate(self.edges)]}
 
-    def route(self, start_latlon, end_latlon):
-        nodes = list(self.routing.nodes)
-        xy = self.frame.xy([self.graph.nodes[n]['y'] for n in nodes], [self.graph.nodes[n]['x'] for n in nodes])
-        start = nodes[int(np.linalg.norm(xy-self.frame.xy(*start_latlon), axis=1).argmin())]
-        end = nodes[int(np.linalg.norm(xy-self.frame.xy(*end_latlon), axis=1).argmin())]
-        path = nx.shortest_path(self.routing, start, end, weight='weight')
-        if len(path) < 2:
-            raise ValueError("Choose a destination farther from the start")
-        points = []
-        for a, b in zip(path, path[1:]):
-            edge = self.edges[self.routing[a][b]['edge_id']]
-            points.extend(edge['xy'][:-1])
-        points.append(edge['xy'][-1])
-        return np.asarray(points)
-
-
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--download', action='store_true')
