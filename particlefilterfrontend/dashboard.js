@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const number = id => Number($(id).value);
 const checked = id => $(id).checked;
-const map = L.map('map', {zoomControl:false, preferCanvas:true}).setView([12.876952,77.53437],16);
+const map = L.map('map', {zoomControl:false, preferCanvas:true}).setView([12.9237,77.4987],16);
 L.control.zoom({position:'bottomright'}).addTo(map);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom:19, attribution:'© OpenStreetMap contributors'

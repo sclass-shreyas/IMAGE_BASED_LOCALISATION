@@ -49,12 +49,34 @@ def download_graph(center=None, radius=None):
     return path
 
 
+def _include_selected_campus_road(graph, center, radius):
+    """Local explicit exception; retain original OSM tags and directionality."""
+    import osmnx as ox
+    selected = config.OSM_CACHE_DIR / "rvce_selected_road.osm"
+    # Apply only to the RVCE cache area, never to unrelated experiments.
+    if tuple(center) != (12.9237, 77.4987) or radius != 1000:
+        return graph
+    if not selected.exists():
+        raise ValueError("Missing RVCE selected-road file: rvce_selected_road.osm")
+    extra = ox.graph_from_xml(selected, simplify=False, retain_all=True)
+    for u, v, data in extra.edges(data=True):
+        if int(data['osmid']) != 1327820773:
+            raise ValueError("Unexpected way in RVCE selected-road file")
+        for node in (u, v):
+            if node not in graph:
+                graph.add_node(node, **extra.nodes[node])
+        graph.add_edge(u, v, **data, localization_explicit_inclusion=True)
+    graph.graph['localization_source'] = 'osm_drive_graph_plus_selected_campus_road'
+    graph.graph['localization_selected_way'] = '1327820773'
+    return graph
+
+
 def load_graph(center=None, radius=None, allow_legacy=True):
     import osmnx as ox
     center, radius = center or config.AREA_CENTER, radius or config.AREA_RADIUS_M
     path = graph_path(center, radius)
     if path.exists():
-        return ox.load_graphml(path)
+        return _include_selected_campus_road(ox.load_graphml(path), center, radius)
     if not allow_legacy or tuple(center) != tuple(config.AREA_CENTER) or radius != config.AREA_RADIUS_M:
         raise ValueError("No cached drive graph for this area. Download it from the dashboard or python -m src.road_network --download")
     import geopandas as gpd

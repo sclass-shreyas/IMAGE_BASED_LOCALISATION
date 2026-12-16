@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='utf-8'?>
+<osm version="0.6" generator="local-explicit-road-selection"><node id="1463690567" visible="true" version="4" changeset="183576196" timestamp="2026-06-03T06:45:08Z" user="olasakeeb" uid="19294194" lat="12.9225830" lon="77.5019779" />
+ <node id="1463690596" visible="true" version="4" changeset="183576196" timestamp="2026-06-03T06:45:08Z" user="olasakeeb" uid="19294194" lat="12.9232768" lon="77.5021454" />
+ <node id="13906352255" visible="true" version="1" changeset="183576196" timestamp="2026-06-03T06:45:08Z" user="olasakeeb" uid="19294194" lat="12.9223483" lon="77.5018075" />
+ <node id="13906352268" visible="true" version="1" changeset="183576196" timestamp="2026-06-03T06:45:08Z" user="olasakeeb" uid="19294194" lat="12.9232308" lon="77.5021297" />
+ <way id="1327820773" visible="true" version="3" changeset="183576196" timestamp="2026-06-03T06:45:08Z" user="olasakeeb" uid="19294194">
+  <nd ref="1463690596" />
+  <nd ref="13906352268" />
+  <nd ref="1463690567" />
+  <nd ref="13906352255" />
+  <tag k="access" v="private" />
+  <tag k="highway" v="service" />
+  <tag k="maxspeed" v="20" />
+  <tag k="oneway" v="no" />
+ </way>
+ </osm>
